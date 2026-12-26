@@ -23,24 +23,47 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.gdai.ai.OfflineAI
+import com.gdai.ai.OnlineAI
 import com.gdai.voice.SpeechManager
 import com.gdai.voice.TTSManager
+import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen() {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     var message by remember { mutableStateOf("") }
     var isListening by remember { mutableStateOf(false) }
+    var isLoading by remember { mutableStateOf(false) }
+    var isOnlineMode by remember { mutableStateOf(true) }
     var languageTag by remember { mutableStateOf("km-KH") }
     var statusText by remember { mutableStateOf("How can I help?") }
 
     val ttsManager = remember { TTSManager(context) }
 
     fun handleUserQuery(query: String) {
-        val reply = OfflineAI.process(context, query)
-        statusText = reply
-        ttsManager.speak(reply, languageTag)
+        // Commands run instantly Offline
+        if (!isOnlineMode || OfflineAI.isLocalCommand(query)) {
+            val reply = OfflineAI.process(context, query)
+            statusText = reply
+            ttsManager.speak(reply, languageTag)
+            return
+        }
+        // General chat goes to Online backend, falls back to OfflineAI if unreachable
+        isLoading = true
+        statusText = "Thinking..."
+        scope.launch {
+            val onlineReply = OnlineAI.sendMessage(query)
+            val reply = if (onlineReply.startsWith("Server error") || onlineReply.startsWith("Offline")) {
+                OfflineAI.process(context, query)
+            } else {
+                onlineReply
+            }
+            statusText = reply
+            isLoading = false
+            ttsManager.speak(reply, languageTag)
+        }
     }
 
     val speechManager = remember {
@@ -80,24 +103,33 @@ fun HomeScreen() {
             .padding(horizontal = 16.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Header + Language toggle
+        // Header + Mode + Language toggle
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clickable { isOnlineMode = !isOnlineMode }
+            ) {
                 Box(
                     modifier = Modifier
                         .size(8.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF00E676))
+                        .background(
+                            when {
+                                isLoading -> Color(0xFFFFC107)
+                                isOnlineMode -> Color(0xFF00E676)
+                                else -> Color(0xFFB0A8C8)
+                            }
+                        )
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "GD AI • Offline",
+                    text = if (isOnlineMode) "GD AI • Online+Offline" else "GD AI • Offline",
                     color = Color.White,
-                    fontSize = 18.sp,
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -116,7 +148,7 @@ fun HomeScreen() {
 
         // Animated Holographic Orb
         HolographicOrb(
-            isListening = isListening,
+            isListening = isListening || isLoading,
             modifier = Modifier.clickable {
                 if (isListening) {
                     speechManager.stopListening()
@@ -138,16 +170,16 @@ fun HomeScreen() {
         Text(
             text = statusText,
             color = Color.White,
-            fontSize = 20.sp,
+            fontSize = 18.sp,
             fontWeight = FontWeight.Medium,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(horizontal = 8.dp)
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = if (isListening) "Listening... Tap orb to stop" else "Tap orb to talk • Offline Mode",
+            text = if (isListening) "Listening... Tap orb to stop" else "Tap header to switch Online/Offline • Tap orb to talk",
             color = Color(0xFFB0A8C8),
-            fontSize = 13.sp
+            fontSize = 12.sp
         )
 
         Spacer(modifier = Modifier.weight(1f))
@@ -177,7 +209,7 @@ fun HomeScreen() {
             Button(
                 onClick = {
                     val q = message.trim()
-                    if (q.isNotEmpty()) {
+                    if (q.isNotEmpty() && !isLoading) {
                         message = ""
                         handleUserQuery(q)
                     }
