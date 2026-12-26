@@ -22,33 +22,25 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import com.gdai.ai.OnlineAI
+import com.gdai.ai.OfflineAI
 import com.gdai.voice.SpeechManager
 import com.gdai.voice.TTSManager
-import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen() {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
 
     var message by remember { mutableStateOf("") }
     var isListening by remember { mutableStateOf(false) }
-    var isLoading by remember { mutableStateOf(false) }
     var languageTag by remember { mutableStateOf("km-KH") }
     var statusText by remember { mutableStateOf("How can I help?") }
 
     val ttsManager = remember { TTSManager(context) }
 
     fun handleUserQuery(query: String) {
-        statusText = "You: $query"
-        isLoading = true
-        scope.launch {
-            val reply = OnlineAI.sendMessage(query)
-            statusText = reply
-            isLoading = false
-            ttsManager.speak(reply, languageTag)
-        }
+        val reply = OfflineAI.process(context, query)
+        statusText = reply
+        ttsManager.speak(reply, languageTag)
     }
 
     val speechManager = remember {
@@ -99,11 +91,11 @@ fun HomeScreen() {
                     modifier = Modifier
                         .size(8.dp)
                         .clip(CircleShape)
-                        .background(if (isLoading) Color(0xFFFFC107) else Color(0xFF00E676))
+                        .background(Color(0xFF00E676))
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "GD AI Assistant",
+                    text = "GD AI • Offline",
                     color = Color.White,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold
@@ -124,7 +116,7 @@ fun HomeScreen() {
 
         // Animated Holographic Orb
         HolographicOrb(
-            isListening = isListening || isLoading,
+            isListening = isListening,
             modifier = Modifier.clickable {
                 if (isListening) {
                     speechManager.stopListening()
@@ -144,7 +136,7 @@ fun HomeScreen() {
         Spacer(modifier = Modifier.height(24.dp))
 
         Text(
-            text = if (isLoading) "Thinking..." else statusText,
+            text = statusText,
             color = Color.White,
             fontSize = 20.sp,
             fontWeight = FontWeight.Medium,
@@ -153,7 +145,7 @@ fun HomeScreen() {
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = if (isListening) "Listening... Tap orb to stop" else "Tap orb to talk • Khmer / English",
+            text = if (isListening) "Listening... Tap orb to stop" else "Tap orb to talk • Offline Mode",
             color = Color(0xFFB0A8C8),
             fontSize = 13.sp
         )
@@ -185,7 +177,7 @@ fun HomeScreen() {
             Button(
                 onClick = {
                     val q = message.trim()
-                    if (q.isNotEmpty() && !isLoading) {
+                    if (q.isNotEmpty()) {
                         message = ""
                         handleUserQuery(q)
                     }
