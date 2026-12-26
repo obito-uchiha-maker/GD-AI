@@ -19,17 +19,17 @@ object OnlineAI {
         "You are GD AI, a friendly, witty personal voice assistant. Reply naturally in Khmer or English matching the user's language, keeping answers short and clear for voice readout."
 
     suspend fun sendMessage(prompt: String): String = withContext(Dispatchers.IO) {
-        val groqReply = callGroq(prompt)
+        val (groqReply, groqErr) = callGroq(prompt)
         if (groqReply != null) return@withContext groqReply
 
-        val geminiReply = callGemini(prompt)
+        val (geminiReply, geminiErr) = callGemini(prompt)
         if (geminiReply != null) return@withContext geminiReply
 
-        "Offline: មិនអាចភ្ជាប់ Groq ឬ Gemini បានទេ"
+        "Error Debug:\n• Groq: $groqErr\n• Gemini: $geminiErr"
     }
 
-    private fun callGroq(prompt: String): String? {
-        if (GROQ_KEY.isBlank()) return null
+    private fun callGroq(prompt: String): Pair<String?, String> {
+        if (GROQ_KEY.isBlank()) return null to "Key is empty"
         return try {
             val url = URL("https://api.groq.com/openai/v1/chat/completions")
             val conn = (url.openConnection() as HttpURLConnection).apply {
@@ -59,20 +59,22 @@ object OnlineAI {
 
             if (code in 200..299) {
                 val json = JSONObject(text)
-                json.optJSONArray("choices")
+                val reply = json.optJSONArray("choices")
                     ?.optJSONObject(0)
                     ?.optJSONObject("message")
                     ?.optString("content")
                     ?.trim()
-                    ?.takeIf { it.isNotBlank() }
-            } else null
-        } catch (_: Exception) {
-            null
+                if (!reply.isNullOrBlank()) reply to "OK" else null to "Empty reply"
+            } else {
+                null to "HTTP $code: ${text.take(80)}"
+            }
+        } catch (e: Exception) {
+            null to (e.localizedMessage ?: "Exception")
         }
     }
 
-    private fun callGemini(prompt: String): String? {
-        if (GEMINI_KEY.isBlank()) return null
+    private fun callGemini(prompt: String): Pair<String?, String> {
+        if (GEMINI_KEY.isBlank()) return null to "Key is empty"
         return try {
             val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$GEMINI_KEY")
             val conn = (url.openConnection() as HttpURLConnection).apply {
@@ -100,17 +102,19 @@ object OnlineAI {
 
             if (code in 200..299) {
                 val json = JSONObject(text)
-                json.optJSONArray("candidates")
+                val reply = json.optJSONArray("candidates")
                     ?.optJSONObject(0)
                     ?.optJSONObject("content")
                     ?.optJSONArray("parts")
                     ?.optJSONObject(0)
                     ?.optString("text")
                     ?.trim()
-                    ?.takeIf { it.isNotBlank() }
-            } else null
-        } catch (_: Exception) {
-            null
+                if (!reply.isNullOrBlank()) reply to "OK" else null to "Empty reply"
+            } else {
+                null to "HTTP $code: ${text.take(80)}"
+            }
+        } catch (e: Exception) {
+            null to (e.localizedMessage ?: "Exception")
         }
     }
 }
