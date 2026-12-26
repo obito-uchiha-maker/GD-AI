@@ -45,6 +45,12 @@ fun HomeScreen(autoListenTrigger: Int = 0) {
     val ttsManager = remember { TTSManager(context) }
 
     fun handleUserQuery(query: String) {
+        val actionReply = com.gdai.ai.ActionHandler.tryExecute(context, query)
+        if (actionReply != null) {
+            statusText = actionReply
+            ttsManager.speak(actionReply, languageTag)
+            return
+        }
         isLoading = true
         statusText = "Thinking..."
         scope.launch {
