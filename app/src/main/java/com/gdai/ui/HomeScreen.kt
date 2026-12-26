@@ -7,8 +7,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,8 +24,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import com.gdai.ai.OfflineAI
+import com.gdai.BuildConfig
 import com.gdai.ai.OnlineAI
+import com.gdai.updater.AppUpdater
 import com.gdai.voice.SpeechManager
 import com.gdai.voice.TTSManager
 import kotlinx.coroutines.launch
@@ -36,30 +39,16 @@ fun HomeScreen() {
     var message by remember { mutableStateOf("") }
     var isListening by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
-    var isOnlineMode by remember { mutableStateOf(true) }
     var languageTag by remember { mutableStateOf("km-KH") }
-    var statusText by remember { mutableStateOf("How can I help?") }
+    var statusText by remember { mutableStateOf("GD AI v${BuildConfig.VERSION_NAME} • Online Ready") }
 
     val ttsManager = remember { TTSManager(context) }
 
     fun handleUserQuery(query: String) {
-        // Commands run instantly Offline
-        if (!isOnlineMode || OfflineAI.isLocalCommand(query)) {
-            val reply = OfflineAI.process(context, query)
-            statusText = reply
-            ttsManager.speak(reply, languageTag)
-            return
-        }
-        // General chat goes to Online backend, falls back to OfflineAI if unreachable
         isLoading = true
         statusText = "Thinking..."
         scope.launch {
-            val onlineReply = OnlineAI.sendMessage(query)
-            val reply = if (onlineReply.startsWith("Server error") || onlineReply.startsWith("Offline")) {
-                OfflineAI.process(context, query)
-            } else {
-                onlineReply
-            }
+            val reply = OnlineAI.sendMessage(query)
             statusText = reply
             isLoading = false
             ttsManager.speak(reply, languageTag)
@@ -103,44 +92,53 @@ fun HomeScreen() {
             .padding(horizontal = 16.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Header + Mode + Language toggle
+        // Header + Update Check + Language Toggle
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.clickable { isOnlineMode = !isOnlineMode }
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
                         .size(8.dp)
                         .clip(CircleShape)
-                        .background(
-                            when {
-                                isLoading -> Color(0xFFFFC107)
-                                isOnlineMode -> Color(0xFF00E676)
-                                else -> Color(0xFFB0A8C8)
-                            }
-                        )
+                        .background(if (isLoading) Color(0xFFFFC107) else Color(0xFF00E676))
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = if (isOnlineMode) "GD AI • Online+Offline" else "GD AI • Offline",
+                    text = "GD AI • Online",
                     color = Color.White,
-                    fontSize = 16.sp,
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
-            TextButton(onClick = {
-                languageTag = if (languageTag == "km-KH") "en-US" else "km-KH"
-            }) {
-                Text(
-                    text = if (languageTag == "km-KH") "KM" else "EN",
-                    color = Color(0xFF00E5FF),
-                    fontWeight = FontWeight.Bold
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = {
+                    statusText = "Checking update..."
+                    scope.launch {
+                        val info = AppUpdater.checkForUpdate()
+                        if (info != null) {
+                            statusText = "Downloading v${info.versionName}..."
+                            AppUpdater.downloadAndInstall(context, info.downloadUrl) { err ->
+                                statusText = err
+                            }
+                        } else {
+                            statusText = "Up to date (v${BuildConfig.VERSION_NAME}) ឬ Repo ជា Private"
+                        }
+                    }
+                }) {
+                    Text("↻", color = Color(0xFF00E676), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                }
+                TextButton(onClick = {
+                    languageTag = if (languageTag == "km-KH") "en-US" else "km-KH"
+                }) {
+                    Text(
+                        text = if (languageTag == "km-KH") "KM" else "EN",
+                        color = Color(0xFF00E5FF),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
 
@@ -165,24 +163,32 @@ fun HomeScreen() {
             }
         )
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(20.dp))
+
+        Box(
+            modifier = Modifier
+                .weight(1.2f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Text(
+                text = statusText,
+                color = Color.White,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 8.dp)
+            )
+        }
 
         Text(
-            text = statusText,
-            color = Color.White,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Medium,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 8.dp)
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = if (isListening) "Listening... Tap orb to stop" else "Tap header to switch Online/Offline • Tap orb to talk",
+            text = if (isListening) "Listening... Tap orb to stop" else "Tap orb to talk • Pure Online (Groq + Gemini)",
             color = Color(0xFFB0A8C8),
             fontSize = 12.sp
         )
 
-        Spacer(modifier = Modifier.weight(1f))
+        Spacer(modifier = Modifier.height(10.dp))
 
         // Input Bar
         Row(
