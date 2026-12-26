@@ -32,7 +32,7 @@ import com.gdai.voice.TTSManager
 import kotlinx.coroutines.launch
 
 @Composable
-fun HomeScreen() {
+fun HomeScreen(autoListenTrigger: Int = 0) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -74,6 +74,20 @@ fun HomeScreen() {
         }
     }
 
+    // Auto-start listening when opened via Power/Home button (ACTION_ASSIST)
+    LaunchedEffect(autoListenTrigger) {
+        if (autoListenTrigger > 0 && !isListening && !isLoading) {
+            val hasPermission = ContextCompat.checkSelfPermission(
+                context, Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+            if (hasPermission) {
+                speechManager.startListening(languageTag)
+            } else {
+                permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+    }
+
     DisposableEffect(Unit) {
         onDispose {
             speechManager.stopListening()
@@ -92,7 +106,6 @@ fun HomeScreen() {
             .padding(horizontal = 16.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Header + Update Check + Language Toggle
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -144,7 +157,6 @@ fun HomeScreen() {
 
         Spacer(modifier = Modifier.weight(1f))
 
-        // Animated Holographic Orb
         HolographicOrb(
             isListening = isListening || isLoading,
             modifier = Modifier.clickable {
@@ -183,14 +195,13 @@ fun HomeScreen() {
         }
 
         Text(
-            text = if (isListening) "Listening... Tap orb to stop" else "Tap orb to talk • Pure Online (Groq + Gemini)",
+            text = if (isListening) "Listening... Tap orb to stop" else "Tap orb to talk • Hold Power/Home for quick voice",
             color = Color(0xFFB0A8C8),
             fontSize = 12.sp
         )
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Input Bar
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically

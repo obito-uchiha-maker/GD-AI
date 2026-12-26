@@ -1,5 +1,6 @@
 package com.gdai
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -13,8 +14,14 @@ import com.gdai.updater.UpdateInfo
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val autoListenTrigger = mutableStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent?.action == Intent.ACTION_ASSIST) {
+            autoListenTrigger.value += 1
+        }
+
         setContent {
             var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
             var isDownloading by remember { mutableStateOf(false) }
@@ -25,7 +32,7 @@ class MainActivity : ComponentActivity() {
                 updateInfo = AppUpdater.checkForUpdate()
             }
 
-            HomeScreen()
+            HomeScreen(autoListenTrigger = autoListenTrigger.value)
 
             val info = updateInfo
             if (info != null) {
@@ -71,6 +78,14 @@ class MainActivity : ComponentActivity() {
                     }
                 )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.action == Intent.ACTION_ASSIST) {
+            autoListenTrigger.value += 1
         }
     }
 }
