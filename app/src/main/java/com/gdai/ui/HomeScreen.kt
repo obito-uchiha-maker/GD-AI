@@ -1,5 +1,9 @@
 package com.gdai.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -12,15 +16,66 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.gdai.ai.OnlineAI
+import com.gdai.voice.SpeechManager
+import com.gdai.voice.TTSManager
+import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
     var message by remember { mutableStateOf("") }
     var isListening by remember { mutableStateOf(false) }
+    var isLoading by remember { mutableStateOf(false) }
+    var languageTag by remember { mutableStateOf("km-KH") }
     var statusText by remember { mutableStateOf("How can I help?") }
+
+    val ttsManager = remember { TTSManager(context) }
+
+    fun handleUserQuery(query: String) {
+        statusText = "You: $query"
+        isLoading = true
+        scope.launch {
+            val reply = OnlineAI.sendMessage(query)
+            statusText = reply
+            isLoading = false
+            ttsManager.speak(reply, languageTag)
+        }
+    }
+
+    val speechManager = remember {
+        SpeechManager(
+            context = context,
+            onResult = { spoken -> handleUserQuery(spoken) },
+            onError = { err -> statusText = err },
+            onStateChange = { listening -> isListening = listening }
+        )
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            speechManager.startListening(languageTag)
+        } else {
+            statusText = "សូមអនុញ្ញាត Microphone permission"
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            speechManager.stopListening()
+            ttsManager.shutdown()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -33,49 +88,72 @@ fun HomeScreen() {
             .padding(horizontal = 16.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Top Header
+        // Header + Language toggle
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF00E676))
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = "GD AI Assistant",
-                color = Color.White,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(if (isLoading) Color(0xFFFFC107) else Color(0xFF00E676))
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "GD AI Assistant",
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            TextButton(onClick = {
+                languageTag = if (languageTag == "km-KH") "en-US" else "km-KH"
+            }) {
+                Text(
+                    text = if (languageTag == "km-KH") "KM" else "EN",
+                    color = Color(0xFF00E5FF),
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
 
         Spacer(modifier = Modifier.weight(1f))
 
         // Animated Holographic Orb
         HolographicOrb(
-            isListening = isListening,
+            isListening = isListening || isLoading,
             modifier = Modifier.clickable {
-                isListening = !isListening
-                statusText = if (isListening) "Listening..." else "How can I help?"
+                if (isListening) {
+                    speechManager.stopListening()
+                } else {
+                    val hasPermission = ContextCompat.checkSelfPermission(
+                        context, Manifest.permission.RECORD_AUDIO
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (hasPermission) {
+                        speechManager.startListening(languageTag)
+                    } else {
+                        permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                }
             }
         )
 
         Spacer(modifier = Modifier.height(24.dp))
 
         Text(
-            text = statusText,
+            text = if (isLoading) "Thinking..." else statusText,
             color = Color.White,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 8.dp)
         )
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = if (isListening) "Tap orb to stop" else "Tap orb to talk • Khmer / English",
+            text = if (isListening) "Listening... Tap orb to stop" else "Tap orb to talk • Khmer / English",
             color = Color(0xFFB0A8C8),
             fontSize = 13.sp
         )
@@ -106,9 +184,10 @@ fun HomeScreen() {
             Spacer(modifier = Modifier.width(8.dp))
             Button(
                 onClick = {
-                    if (message.isNotBlank()) {
-                        statusText = "GD AI: $message"
+                    val q = message.trim()
+                    if (q.isNotEmpty() && !isLoading) {
                         message = ""
+                        handleUserQuery(q)
                     }
                 },
                 shape = CircleShape,
