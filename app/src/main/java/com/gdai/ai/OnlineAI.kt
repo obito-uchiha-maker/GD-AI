@@ -18,17 +18,38 @@ object OnlineAI {
     private const val SYSTEM_PROMPT =
         "You are GD AI, a friendly, witty personal voice assistant. Reply naturally in Khmer or English matching the user's language, keeping answers short and clear for voice readout."
 
+    private val GROQ_MODELS = listOf(
+        "llama-3.1-8b-instant",
+        "gemma2-9b-it",
+        "llama3-8b-8192",
+        "llama3-70b-8192"
+    )
+
+    private val GEMINI_MODELS = listOf(
+        "gemini-2.0-flash",
+        "gemini-1.5-flash",
+        "gemini-1.5-flash-latest"
+    )
+
     suspend fun sendMessage(prompt: String): String = withContext(Dispatchers.IO) {
-        val (groqReply, groqErr) = callGroq(prompt)
-        if (groqReply != null) return@withContext groqReply
+        var lastGroqErr = "Skipped"
+        for (model in GROQ_MODELS) {
+            val (reply, err) = callGroq(prompt, model)
+            if (reply != null) return@withContext reply
+            lastGroqErr = "[$model] $err"
+        }
 
-        val (geminiReply, geminiErr) = callGemini(prompt)
-        if (geminiReply != null) return@withContext geminiReply
+        var lastGeminiErr = "Skipped"
+        for (model in GEMINI_MODELS) {
+            val (reply, err) = callGemini(prompt, model)
+            if (reply != null) return@withContext reply
+            lastGeminiErr = "[$model] $err"
+        }
 
-        "Error Debug:\n• Groq: $groqErr\n• Gemini: $geminiErr"
+        "Error Debug:\n• Groq: $lastGroqErr\n• Gemini: $lastGeminiErr"
     }
 
-    private fun callGroq(prompt: String): Pair<String?, String> {
+    private fun callGroq(prompt: String, model: String): Pair<String?, String> {
         if (GROQ_KEY.isBlank()) return null to "Key is empty"
         return try {
             val url = URL("https://api.groq.com/openai/v1/chat/completions")
@@ -36,8 +57,8 @@ object OnlineAI {
                 requestMethod = "POST"
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                 setRequestProperty("Authorization", "Bearer $GROQ_KEY")
-                connectTimeout = 12000
-                readTimeout = 20000
+                connectTimeout = 10000
+                readTimeout = 15000
                 doOutput = true
             }
 
@@ -46,7 +67,7 @@ object OnlineAI {
                 put(JSONObject().put("role", "user").put("content", prompt))
             }
             val body = JSONObject().apply {
-                put("model", "llama-3.3-70b-versatile")
+                put("model", model)
                 put("messages", messages)
                 put("temperature", 0.7)
             }.toString()
@@ -54,7 +75,7 @@ object OnlineAI {
             OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body) }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val text = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
+            val text = BufferedReader(InputStreamReader(stream, Charsets.UTF-8)).use { it.readText() }
             conn.disconnect()
 
             if (code in 200..299) {
@@ -66,22 +87,22 @@ object OnlineAI {
                     ?.trim()
                 if (!reply.isNullOrBlank()) reply to "OK" else null to "Empty reply"
             } else {
-                null to "HTTP $code: ${text.take(80)}"
+                null to "HTTP $code: ${text.take(60)}"
             }
         } catch (e: Exception) {
             null to (e.localizedMessage ?: "Exception")
         }
     }
 
-    private fun callGemini(prompt: String): Pair<String?, String> {
+    private fun callGemini(prompt: String, model: String): Pair<String?, String> {
         if (GEMINI_KEY.isBlank()) return null to "Key is empty"
         return try {
-            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$GEMINI_KEY")
+            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$GEMINI_KEY")
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                connectTimeout = 12000
-                readTimeout = 20000
+                connectTimeout = 10000
+                readTimeout = 15000
                 doOutput = true
             }
 
@@ -111,7 +132,7 @@ object OnlineAI {
                     ?.trim()
                 if (!reply.isNullOrBlank()) reply to "OK" else null to "Empty reply"
             } else {
-                null to "HTTP $code: ${text.take(80)}"
+                null to "HTTP $code: ${text.take(60)}"
             }
         } catch (e: Exception) {
             null to (e.localizedMessage ?: "Exception")
