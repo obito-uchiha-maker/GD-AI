@@ -1,7 +1,9 @@
 package com.gdai.ai
 
+import com.gdai.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -10,12 +12,69 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 object OnlineAI {
-    // ប្តូរ URL នេះទៅកាន់ Backend endpoint ជាក់ស្តែងរបស់ bro
-    var apiUrl: String = "https://khmer.gdstoretopup.online/api/chat"
+    private val GEMINI_KEY = BuildConfig.GEMINI_API_KEY
+    private val GROQ_KEY = BuildConfig.GROQ_API_KEY
+
+    private const val SYSTEM_PROMPT =
+        "You are GD AI, a friendly, witty personal voice assistant. Reply naturally in Khmer or English matching the user's language, keeping answers short and clear for voice readout."
 
     suspend fun sendMessage(prompt: String): String = withContext(Dispatchers.IO) {
-        try {
-            val url = URL(apiUrl)
+        val groqReply = callGroq(prompt)
+        if (groqReply != null) return@withContext groqReply
+
+        val geminiReply = callGemini(prompt)
+        if (geminiReply != null) return@withContext geminiReply
+
+        "Offline: មិនអាចភ្ជាប់ Groq ឬ Gemini បានទេ"
+    }
+
+    private fun callGroq(prompt: String): String? {
+        if (GROQ_KEY.isBlank()) return null
+        return try {
+            val url = URL("https://api.groq.com/openai/v1/chat/completions")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty("Authorization", "Bearer $GROQ_KEY")
+                connectTimeout = 12000
+                readTimeout = 20000
+                doOutput = true
+            }
+
+            val messages = JSONArray().apply {
+                put(JSONObject().put("role", "system").put("content", SYSTEM_PROMPT))
+                put(JSONObject().put("role", "user").put("content", prompt))
+            }
+            val body = JSONObject().apply {
+                put("model", "llama-3.3-70b-versatile")
+                put("messages", messages)
+                put("temperature", 0.7)
+            }.toString()
+
+            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
+            conn.disconnect()
+
+            if (code in 200..299) {
+                val json = JSONObject(text)
+                json.optJSONArray("choices")
+                    ?.optJSONObject(0)
+                    ?.optJSONObject("message")
+                    ?.optString("content")
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+            } else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun callGemini(prompt: String): String? {
+        if (GEMINI_KEY.isBlank()) return null
+        return try {
+            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$GEMINI_KEY")
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
@@ -25,24 +84,33 @@ object OnlineAI {
             }
 
             val body = JSONObject().apply {
-                put("message", prompt)
+                put("system_instruction", JSONObject().apply {
+                    put("parts", JSONArray().put(JSONObject().put("text", SYSTEM_PROMPT)))
+                })
+                put("contents", JSONArray().put(JSONObject().apply {
+                    put("parts", JSONArray().put(JSONObject().put("text", prompt)))
+                }))
             }.toString()
 
             OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body) }
-
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val responseText = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
+            val text = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
             conn.disconnect()
 
             if (code in 200..299) {
-                val json = JSONObject(responseText)
-                json.optString("reply", json.optString("text", responseText))
-            } else {
-                "Server error ($code): សូមពិនិត្យ Backend API"
-            }
-        } catch (e: Exception) {
-            "Offline Mode: មិនអាចភ្ជាប់ Online AI បានទេ (${e.localizedMessage ?: "no network"})"
+                val json = JSONObject(text)
+                json.optJSONArray("candidates")
+                    ?.optJSONObject(0)
+                    ?.optJSONObject("content")
+                    ?.optJSONArray("parts")
+                    ?.optJSONObject(0)
+                    ?.optString("text")
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+            } else null
+        } catch (_: Exception) {
+            null
         }
     }
 }

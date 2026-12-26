@@ -5,6 +5,8 @@ plugins {
 
 val appVersionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
 val appVersionName = "1.0.$appVersionCode"
+val geminiKey = System.getenv("GEMINI_API_KEY") ?: ""
+val groqKey = System.getenv("GROQ_API_KEY") ?: ""
 
 android {
     namespace = "com.gdai"
@@ -16,6 +18,8 @@ android {
         targetSdk = 34
         versionCode = appVersionCode
         versionName = appVersionName
+        buildConfigField("String", "GEMINI_API_KEY", "\"$geminiKey\"")
+        buildConfigField("String", "GROQ_API_KEY", "\"$groqKey\"")
     }
 
     buildTypes {
