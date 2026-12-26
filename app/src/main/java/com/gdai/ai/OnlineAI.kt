@@ -19,16 +19,15 @@ object OnlineAI {
         "You are GD AI, a friendly, witty personal voice assistant. Reply naturally in Khmer or English matching the user's language, keeping answers short and clear for voice readout."
 
     private val GROQ_MODELS = listOf(
-        "llama-3.1-8b-instant",
-        "gemma2-9b-it",
-        "llama3-8b-8192",
-        "llama3-70b-8192"
+        "openai/gpt-oss-120b",
+        "llama-3.3-70b-versatile",
+        "llama-3.1-8b-instant"
     )
 
     private val GEMINI_MODELS = listOf(
+        "gemini-2.5-flash",
         "gemini-2.0-flash",
-        "gemini-1.5-flash",
-        "gemini-1.5-flash-latest"
+        "gemini-1.5-flash"
     )
 
     suspend fun sendMessage(prompt: String): String = withContext(Dispatchers.IO) {
@@ -58,7 +57,7 @@ object OnlineAI {
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                 setRequestProperty("Authorization", "Bearer $GROQ_KEY")
                 connectTimeout = 10000
-                readTimeout = 15000
+                readTimeout = 20000
                 doOutput = true
             }
 
@@ -75,7 +74,7 @@ object OnlineAI {
             OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body) }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val text = BufferedReader(InputStreamReader(stream, Charsets.UTF-8)).use { it.readText() }
+            val text = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
             conn.disconnect()
 
             if (code in 200..299) {
@@ -102,7 +101,7 @@ object OnlineAI {
                 requestMethod = "POST"
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                 connectTimeout = 10000
-                readTimeout = 15000
+                readTimeout = 20000
                 doOutput = true
             }
 
